@@ -1,0 +1,15 @@
+[Unit]
+Description=TapHabit SQLite backup
+After=taphabit.service
+
+[Service]
+Type=oneshot
+User=taphabit
+Group=taphabit
+EnvironmentFile=/etc/taphabit/taphabit.env
+ExecStart=/usr/local/bin/taphabit-backup
+Nice=10
+IOSchedulingClass=idle
+
+# 备份失败时 systemd 会记录失败状态，便于 journalctl 观察。
+# 如需“备份失败也发邮件”，可配合 OnFailure= 指向一个发信服务。

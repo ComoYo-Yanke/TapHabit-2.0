@@ -1,0 +1,309 @@
+<!--
+  page-meta 必须是页面第一个节点。
+  遮罩上的 catchtouchmove 只能拦住**触摸**事件；开发者工具里用鼠标滚轮时走的是
+  wheel 事件，catchtouchmove 完全不参与，滚动照样落到背后那一屏 ——
+  用户看到的正是「滑的是背景主屏」。这里在弹层打开期间把页面根节点的滚动关掉，
+  从源头上掐断，滚轮也好触摸也好都滚不动。
+
+  themeStyle 是当前主题的 CSS 变量，写成 page 的行内样式后覆盖 app.wxss 里的
+  深色默认值，整页随之换肤（见 utils/theme.js）。page-style 是整体覆盖，
+  所以弹层的 overflow 必须自己拼在后面。
+-->
+<page-meta page-style="{{themeStyle}}{{(showCheckin || showEditor || coinShow) ? 'overflow: hidden;' : ''}}"></page-meta>
+
+<nav-bar title="{{habit.name}}" back="{{true}}" fixed="{{true}}" scrolled="{{scrolled}}">
+  <view slot="right" class="nav-action press" bindtap="onOpenEditor">
+    <view class="ic ic-edit-idle nav-action-icon"></view>
+  </view>
+</nav-bar>
+
+<view class="page page--no-tabbar page--fade {{fading ? 'page--out' : ''}}" wx:if="{{habit}}">
+  <!-- 自定义主题的背景图那一层（没有设置背景图时它自己不渲染），见 components/app-bg。
+       放在 wx:if 里面：习惯还没读出来时整页都不渲染，背景图跟着一起等 -->
+  <app-bg theme-name="{{themeName}}" />
+
+  <!-- 名言：本页顶上是 nav-bar，没有可以安放它的头部，所以单独占一行横条
+       （样式见 app.wxss 的 .quote-line）。文本来自 utils/quotes.js -->
+  <view class="quote-line ellipsis">{{quote.text}} · {{quote.author}}</view>
+
+  <!-- ============ 头部信息 ============ -->
+  <view class="section">
+    <!-- 渐变底色写 var(--surface) 而不是字面色值：浅色主题下这里要跟着变白 -->
+    <view class="card" style="background: linear-gradient(135deg, {{habit.color}}22 0%, var(--surface) 65%);">
+      <view class="hd-top">
+        <view class="hd-icon" style="background: {{habit.color}}26; border-color: {{habit.color}}55;">
+          {{habit.icon}}
+        </view>
+        <view class="flex-1">
+          <view class="hd-name ellipsis">{{habit.name}}</view>
+          <view class="hd-sub">{{habit.unit ? '单位 ' + habit.unit : '纯计数打卡'}}</view>
+        </view>
+        <!-- 定时任务入口：标题右侧、卡片底部那排「编辑」的上方（同一个 .hd-top 行里）。
+             带个数字角标，一眼看得出这个习惯排没排自动打卡 -->
+        <view class="btn btn--ghost hd-task press" bindtap="onOpenTasks">
+          <text>定时任务</text>
+          <text wx:if="{{taskCount}}" class="hd-task-num">{{taskCount}}</text>
+        </view>
+      </view>
+
+      <view class="hd-stats">
+        <view class="hd-stat">
+          <view class="hd-stat-value mono-num">{{todayText}}</view>
+          <view class="hd-stat-label">今日{{habit.unit}}</view>
+        </view>
+        <view class="hd-divider"></view>
+        <view class="hd-stat">
+          <view class="hd-stat-value mono-num">{{totalText}}</view>
+          <view class="hd-stat-label">累计{{habit.unit}}</view>
+        </view>
+        <view class="hd-divider"></view>
+        <view class="hd-stat">
+          <view class="hd-stat-value mono-num t-warn">{{streak}}</view>
+          <view class="hd-stat-label">连续天数</view>
+        </view>
+      </view>
+
+      <view class="hd-actions">
+        <view class="btn btn--primary flex-1" style="background: {{habit.color}};" bindtap="onOpenCheckin">
+          立即打卡
+        </view>
+        <view class="btn btn--ghost hd-edit" bindtap="onOpenEditor">编辑</view>
+        <!-- 补签：点一下直接弹日期选择器（最晚到昨天）。选中即扣 5 枚金币补上，
+             金币不够只提示、不动数据。用的是原生 picker，没有中间确认框 -->
+        <picker class="hd-comp-picker" mode="date" end="{{yesterday}}" bindchange="onCompensateDate">
+          <view class="btn btn--ghost hd-comp">补签</view>
+        </picker>
+      </view>
+    </view>
+  </view>
+
+  <!-- ============ 日历视图 ============ -->
+  <view class="section">
+    <view class="section-head">
+      <text class="section-title">打卡日历</text>
+      <text class="section-sub">仅作记录查看，可往前翻月份</text>
+    </view>
+    <view class="card">
+      <view class="cal-head">
+        <view class="cal-nav press" bindtap="onCalPrev">
+          <view class="ic ic-left-idle cal-nav-icon"></view>
+        </view>
+        <text class="cal-label">{{calLabel}}</text>
+        <view class="cal-nav {{calCanNext ? '' : 'cal-nav--off'}} press" bindtap="onCalNext">
+          <view class="ic ic-right-idle cal-nav-icon"></view>
+        </view>
+      </view>
+
+      <view class="cal-weekdays">
+        <view wx:for="{{['一','二','三','四','五','六','日']}}" wx:key="index" class="cal-weekday">{{item}}</view>
+      </view>
+
+      <!-- 日历是只读一览：刻意不绑点击。打卡入口在页头的「打卡」按钮，
+           要看某天的明细走下面的历史记录列表。之前这里绑了点击，
+           结果点今天/未来会弹出打卡层 —— 一个不该有写入路径的面板成了写入入口。 -->
+      <view class="cal-grid">
+        <view
+          wx:for="{{calCells}}"
+          wx:key="key"
+          class="cal-cell {{item.empty ? 'cal-cell--empty' : ''}} {{item.isToday ? 'cal-cell--today' : ''}} {{item.isFuture ? 'cal-cell--future' : ''}}"
+          style="{{item.mark ? 'background:' + item.mark + '26;' : ''}}"
+        >
+          <block wx:if="{{!item.empty}}">
+            <text class="cal-day" style="{{item.mark ? 'color:' + item.mark + ';font-weight:600;' : ''}}">{{item.day}}</text>
+            <view wx:if="{{item.done}}" class="cal-dot" style="background: {{item.mark}};"></view>
+          </block>
+        </view>
+      </view>
+    </view>
+  </view>
+
+  <!-- ============ 区间统计 ============ -->
+  <view class="section">
+    <!-- --seg-i 是那块会滑的玻璃停在第几段（顺序就是下面四段的顺序），
+         位置/宽度/动效全在 app.wxss 的 .segment::before 里算 -->
+    <view class="segment" style="--seg-i: {{range === 'day' ? 0 : range === 'week' ? 1 : range === 'month' ? 2 : 3}}">
+      <view class="segment-item {{range === 'day' ? 'segment-item--on' : ''}}" data-range="day" bindtap="onSwitchRange">日</view>
+      <view class="segment-item {{range === 'week' ? 'segment-item--on' : ''}}" data-range="week" bindtap="onSwitchRange">周</view>
+      <view class="segment-item {{range === 'month' ? 'segment-item--on' : ''}}" data-range="month" bindtap="onSwitchRange">月</view>
+      <view class="segment-item {{range === 'year' ? 'segment-item--on' : ''}}" data-range="year" bindtap="onSwitchRange">年</view>
+    </view>
+
+    <view class="range-nav">
+      <view class="cal-nav press" bindtap="onShiftRange" data-delta="{{-1}}">
+        <view class="ic ic-left-idle cal-nav-icon"></view>
+      </view>
+      <text class="range-label">{{rangeLabel}}</text>
+      <view class="cal-nav {{canNext ? '' : 'cal-nav--off'}} press" bindtap="onShiftRange" data-delta="{{1}}">
+        <view class="ic ic-right-idle cal-nav-icon"></view>
+      </view>
+    </view>
+
+    <view wx:if="{{summary}}" class="row range-tiles">
+      <view class="tile">
+        <view class="tile-value">{{summary.totalCount}}</view>
+        <view class="tile-label">打卡次数</view>
+      </view>
+      <view class="tile">
+        <view class="tile-value">{{summary.totalValueText}}</view>
+        <view class="tile-label">累计{{habit.unit}}</view>
+      </view>
+      <view class="tile">
+        <view class="tile-value">{{summary.activeDays}}</view>
+        <view class="tile-label">打卡天数</view>
+      </view>
+      <view class="tile">
+        <view class="tile-value t-warn">{{summary.streakInRange}}</view>
+        <view class="tile-label">最长连续</view>
+      </view>
+    </view>
+
+    <view wx:if="{{summary}}" class="card range-extra">
+      <view class="row-between">
+        <text class="f-24 t-3">日均（按打卡日）</text>
+        <text class="f-26 mono-num">{{summary.avgText}}{{habit.unit}}</text>
+      </view>
+      <view class="row-between range-extra-row">
+        <text class="f-24 t-3">完成率</text>
+        <text class="f-26 mono-num">{{summary.completionRate}}% · {{summary.activeDays}}/{{summary.totalDays}} 天</text>
+      </view>
+      <view wx:if="{{summary.maxDay.date}}" class="row-between range-extra-row">
+        <text class="f-24 t-3">单日最高</text>
+        <text class="f-26 mono-num">{{summary.maxDay.date}} · {{summary.maxDayText}}{{habit.unit}}</text>
+      </view>
+    </view>
+  </view>
+
+  <!-- ============ 折线图：每格（天/周/月/年）的数值合计 ============ -->
+  <view class="section">
+    <view class="section-head">
+      <text class="section-title">{{lineTitle}}</text>
+      <text class="section-sub">点击看数值 · 左右滑动</text>
+    </view>
+    <view class="card chart-card">
+      <!-- scroll：时间轴铺满整个窗口，一屏画不下，横向滑动回看 -->
+      <qiun-charts
+        canvasId="lineChart"
+        type="line"
+        chartData="{{lineData}}"
+        opts="{{chartOpts}}"
+        theme="{{themeName}}"
+        height="{{420}}"
+        unit="{{habit.unit}}"
+        scroll="{{true}}"
+        hidden="{{showCheckin || showEditor}}"
+      />
+    </view>
+  </view>
+
+  <!-- ============ 柱状图：同一批格子的打卡次数 ============ -->
+  <view class="section">
+    <view class="section-head">
+      <text class="section-title">打卡次数对比</text>
+      <text class="section-sub">{{granSub}} · 左右滑动</text>
+    </view>
+    <view class="card chart-card">
+      <qiun-charts
+        canvasId="barChart"
+        type="column"
+        chartData="{{barData}}"
+        opts="{{barOpts}}"
+        theme="{{themeName}}"
+        height="{{400}}"
+        unit=" 次"
+        scroll="{{true}}"
+        hidden="{{showCheckin || showEditor}}"
+      />
+    </view>
+  </view>
+
+  <!-- ============ 热力点阵 ============ -->
+  <view class="section">
+    <view class="section-head">
+      <text class="section-title">完成情况</text>
+      <text class="section-sub">共 {{heatWeeks}} 周 · 左右滑动</text>
+    </view>
+    <view class="card">
+      <!-- scroll：格子按固定宽度铺开，初始停在今天，向左拖能一直看到最早的记录。
+           不传 target：每日目标已经移除，色阶按区间内的最大值相对分档 -->
+      <heatmap
+        dayMap="{{dayMap}}"
+        weeks="{{heatWeeks}}"
+        scroll="{{true}}"
+        color="{{habit.color}}"
+        showMonths="{{true}}"
+        showLegend="{{true}}"
+        tappable="{{true}}"
+        bind:cellday="onHeatDayTap"
+      />
+    </view>
+  </view>
+
+  <!-- ============ 历史记录 ============ -->
+  <view class="section">
+    <view class="section-head">
+      <text class="section-title">历史记录</text>
+      <text class="section-sub">共 {{historyTotal}} 条</text>
+    </view>
+
+    <view wx:if="{{!historyTotal}}" class="card">
+      <view class="empty" style="padding: 50rpx 0;">
+        <view class="empty-desc">还没有打卡记录，点上面的「立即打卡」开始吧</view>
+      </view>
+    </view>
+
+    <block wx:else>
+      <view
+        wx:for="{{history}}"
+        wx:key="id"
+        class="hist press"
+        data-date="{{item.date}}"
+        bindtap="onHistoryTap"
+      >
+        <view class="hist-date">
+          <view class="hist-date-main">{{item.dateLabel}}</view>
+          <view class="hist-date-sub">{{item.time}} · {{item.weekday}}</view>
+        </view>
+        <view class="hist-value">
+          <text class="hist-value-num" style="color: {{habit.color}};">{{item.valueText}}</text>
+          <text class="hist-value-unit">{{item.unit}}</text>
+        </view>
+        <view wx:if="{{item.note}}" class="hist-note ellipsis">{{item.note}}</view>
+      </view>
+
+      <view wx:if="{{historyShown < historyTotal}}" class="load-more press" bindtap="onLoadMoreHistory">
+        加载更多（还有 {{historyTotal - historyShown}} 条）
+      </view>
+      <view wx:else class="list-end">— 已经到底啦 —</view>
+    </block>
+  </view>
+
+  <view class="list-bottom-gap"></view>
+</view>
+
+<!-- ============ 弹层 ============ -->
+<checkin-sheet
+  show="{{showCheckin}}"
+  habit="{{habit}}"
+  date="{{checkinDate}}"
+  bind:close="onCloseCheckin"
+  bind:change="onCheckinChange"
+/>
+
+<habit-editor
+  show="{{showEditor}}"
+  habit="{{habit}}"
+  bind:close="onCloseEditor"
+  bind:submit="onSubmitHabit"
+  bind:delete="onDeleteHabit"
+/>
+
+<!-- 完美一周的金币奖励（带一点小特效，见 components/coin-reward） -->
+<coin-reward
+  show="{{coinShow}}"
+  amount="{{coinAmount}}"
+  habit-name="{{habit.name}}"
+  bind:close="onCoinClose"
+/>
+
+<!-- 成就解锁提示：固定在最上方，页面显示时自己取一次待弹队列（见 components/achievement-toast） -->
+<achievement-toast id="ach-toast" />

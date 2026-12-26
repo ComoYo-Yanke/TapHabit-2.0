@@ -1,0 +1,442 @@
+/* 自定义主题编辑页。整页就是预览，所以这里的样式规则很少：
+   颜色全部走 CSS 变量，页面一动变量整页跟着变（见 utils/theme.js 的 preview） */
+
+/* ============ 预览卡片 ============ */
+.pv-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.pv-desc {
+  font-size: 23rpx;
+  color: var(--text-3);
+  margin-top: 8rpx;
+  line-height: 1.6;
+}
+
+.pv-row {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  margin-top: 24rpx;
+}
+
+/* 按钮和标签的颜色由行内样式给（就是用户选的主色），文字颜色反过来用卡片底色，
+   这样浅色主色和深色主色都能看清 */
+.pv-btn {
+  padding: 16rpx 34rpx;
+  border-radius: 999rpx;
+  font-size: 26rpx;
+  font-weight: 600;
+  color: var(--surface);
+}
+
+.pv-chip {
+  padding: 10rpx 24rpx;
+  border-radius: 999rpx;
+  border: 1rpx solid;
+  font-size: 24rpx;
+}
+
+.pv-note {
+  font-size: 22rpx;
+  color: var(--text-2);
+  margin-top: 22rpx;
+}
+
+/* 底栏胶囊的预览。形状比着 custom-tab-bar 来，但那一套是 fixed + 居中 + 安全区，
+   这里只是卡片里的一个静态示意，所以尺寸收紧、去掉定位 */
+.pv-tabbar {
+  display: inline-flex;
+  align-items: center;
+  padding: 8rpx;
+  margin-top: 26rpx;
+  border-radius: 999rpx;
+  border: 1rpx solid;
+}
+
+.pv-tab {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 84rpx;
+  height: 64rpx;
+  border-radius: 999rpx;
+}
+
+/* 新建习惯那枚圆钮（真身上在「主页」左边，见 custom-tab-bar）。
+   它的底色是**实心主色**，和选中胶囊那层半透明主色不是一回事，
+   而自定义主题下主色是用户自己调的 —— 所以这里必须画出来 */
+.pv-tab-add {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64rpx;
+  height: 64rpx;
+  margin-right: 6rpx;
+  border-radius: 999rpx;
+}
+
+.pv-tab-add-icon {
+  width: 34rpx;
+  height: 34rpx;
+}
+
+.pv-tab-icon {
+  width: 40rpx;
+  height: 40rpx;
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 100% 100%;
+}
+
+/* ============ 背景图 ============ */
+.bg-pick {
+  display: flex;
+  gap: 24rpx;
+  align-items: flex-start;
+}
+
+.bg-thumb {
+  width: 160rpx;
+  height: 160rpx;
+  border-radius: var(--r-md);
+  overflow: hidden;
+  background: var(--surface-2);
+  border: 1rpx solid var(--border);
+  flex-shrink: 0;
+}
+
+.bg-thumb-img {
+  width: 100%;
+  height: 100%;
+}
+
+.bg-thumb-empty {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bg-thumb-icon {
+  width: 52rpx;
+  height: 52rpx;
+}
+
+.bg-title {
+  font-size: 28rpx;
+  color: var(--text);
+}
+
+.bg-desc {
+  font-size: 22rpx;
+  color: var(--text-3);
+  margin-top: 8rpx;
+  line-height: 1.6;
+}
+
+.bg-ops {
+  display: flex;
+  /* 有图时是三颗（换一张 / 调整背景图 / 移除），窄屏上宁可换行也别把字压扁 */
+  flex-wrap: wrap;
+  gap: 16rpx;
+  margin-top: 18rpx;
+}
+
+.bg-op {
+  height: 60rpx;
+  padding: 0 28rpx;
+  font-size: 24rpx;
+}
+
+/* ============ 取景台（结构见 wxml 的注释） ============ */
+.fx {
+  margin-top: 26rpx;
+}
+
+/*
+ * 取景台的收窄框。整块取景台原先铺满面板宽度，在手机上就是满屏宽一张图摊开，
+ * 比「一张缩略图」大得多 —— 缩到 68% 之后有缩略图的体量，四周也留出了呼吸。
+ *
+ * 这一层必须套在**外面**，不能直接给 .fx-stage 写 width: 68%：舞台的高度是
+ * padding-bottom 的百分比撑出来的，而百分比内边距按**包含块的宽度**解析，
+ * 包含块正好就是这一层 —— 于是宽度和高度一起等比缩下来，形状不变；
+ * 里面那些百分比定位的小窗也跟着换包含块，位置分毫不差。
+ * 反过来说，这也是当初想「按图片比例单独缩窄瘦高图」时不肯做的那个多一层嵌套
+ * （见 .fx-stage 的注释），现在既然要整体缩小，就顺手把它用上了。
+ *
+ * 宽度现在由 JS 写在行内（frameW），竖图 68%、横图按原图宽高比放宽到 100% ——
+ * 横图不放开就会被压成一条扁带（高度 = 框宽 × 宽高比，2:1 的图只有 90px 高），
+ * 那个屏幕比例的小窗跟着小到捏不住。这里的 68% 只是量之前 / 量不到时的兜底，
+ * 细节见 theme-editor.js 的 FX_TARGET_H。
+ */
+.fx-frame {
+  width: 68%;
+  margin: 0 auto;
+}
+
+/*
+ * 舞台：整张图。高度用 padding-bottom 撑成原图宽高比（百分比按**宽度**解析），
+ * 自己 height: 0 —— 这是为了不量 DOM 就能画：小窗和窗里的图全靠百分比定位，
+ * 而绝对定位元素的百分比 top/height 解析的是包含块的**padding box**，
+ * 所以 padding 撑出来的高度是算数的。
+ * overflow: hidden 是必需的：模糊会让图往外溢出一圈，不裁会糊到卡片外面。
+ *
+ * 代价是**瘦高的图舞台也会很高**（1:3 的图 = 框宽的 3 倍）：这是有意的，取景就得
+ * 看得见整张图。上面那层 68% 的框把它整体压小了三分之一左右，长图的长边也一起缩了。
+ */
+.fx-stage {
+  position: relative;
+  width: 100%;
+  height: 0;
+  overflow: hidden;
+  border-radius: var(--r-md);
+  background: var(--inset-bg);
+}
+
+.fx-img {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* 窗外那层（糊 + 压暗）：只是给眼睛一个「这块不显示」的印象 */
+.fx-dim {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+  background: rgba(0, 0, 0, 0.34);
+}
+
+/*
+ * 小窗：屏幕比例，窗里那张图是清晰的（也就是最终会显示的那块）。
+ * 描边用 box-shadow 而不是 border —— border 会占掉内容盒，窗里的图就会整体偏一像素，
+ * 而这里「窗子边界 = 图上那一格的边界」是要精确对上的。
+ */
+.fx-win {
+  position: absolute;
+  overflow: hidden;
+  border-radius: 4rpx;
+  box-shadow: 0 0 0 2rpx var(--accent);
+}
+
+/* 弹窗里读不到原图尺寸时的兜底文案（正常情况走不到） */
+.fx-empty {
+  padding: 40rpx 0;
+  font-size: 24rpx;
+  color: var(--text-3);
+  line-height: 1.7;
+}
+
+/* ============ 滑块行 ============ */
+.sl-row {
+  margin-top: 26rpx;
+}
+
+/* 卡片里的第一行不用再空一截 */
+.sl-row--first {
+  margin-top: 0;
+}
+
+.sl-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 26rpx;
+  color: var(--text);
+}
+
+.sl-val {
+  font-size: 24rpx;
+  color: var(--text-3);
+  font-variant-numeric: tabular-nums;
+}
+
+.sl-tip {
+  font-size: 21rpx;
+  color: var(--text-3);
+  line-height: 1.6;
+  /* 抵消滑块上下的一点余量，让提示和标题对齐 */
+  margin-top: -6rpx;
+}
+
+/* 原来这里有一条 .sl-row slider { margin: 0 -8rpx }，用来抵消**原生** slider
+   自带的左右留白。换成自绘的 glass-slider 之后那层留白没有了，负边距反而会把它
+   顶出卡片，所以整条删掉。这段注释留着，免得以后有人以为是漏写的 */
+
+/* ============ 主题预设 ============ */
+.ps-item {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 14rpx 0;
+}
+
+.ps-item + .ps-item {
+  border-top: 1rpx solid var(--border-soft);
+}
+
+/* 带背景图的预设：那张图自己就是缩略图（方的，和色点一样大） */
+.ps-thumb {
+  width: 78rpx;
+  height: 52rpx;
+  border-radius: 10rpx;
+  flex-shrink: 0;
+  background: var(--surface-2);
+  box-shadow: 0 0 0 1rpx var(--border);
+}
+
+/* 不带图的预设退回来用三个色点：底色 / 卡片色 / 主色。
+   不缩一张整页截图 —— 那个要画一堆东西，而且每改一次颜色都得重画 */
+.ps-dots {
+  display: flex;
+  gap: 4rpx;
+  flex-shrink: 0;
+}
+
+.ps-dot {
+  width: 26rpx;
+  height: 26rpx;
+  border-radius: 50%;
+  /* 预设里可能有和卡片同色的点，不描边的话深色底上会糊成一个 */
+  box-shadow: inset 0 0 0 1rpx rgba(128, 128, 128, 0.35);
+}
+
+.ps-name {
+  flex: 1;
+  min-width: 0;
+  font-size: 26rpx;
+  color: var(--text);
+}
+
+.ps-on {
+  flex-shrink: 0;
+  font-size: 23rpx;
+  color: var(--accent);
+}
+
+.ps-op {
+  flex-shrink: 0;
+  padding: 8rpx 22rpx;
+  border-radius: 999rpx;
+  border: 1rpx solid var(--border);
+  font-size: 23rpx;
+  color: var(--text-2);
+}
+
+.ps-op--del {
+  margin-left: -6rpx;
+  color: var(--danger);
+  border-color: transparent;
+}
+
+.ps-empty {
+  padding: 10rpx 0 18rpx;
+  font-size: 23rpx;
+  color: var(--text-3);
+  line-height: 1.7;
+}
+
+.ps-save {
+  margin-top: 18rpx;
+  height: 72rpx;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 26rpx;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+/* 存满之后按钮还在（点了有事发生：弹一句「最多三个」），只是看着不可用 */
+.ps-save--full {
+  color: var(--text-3);
+}
+
+.ps-tip {
+  margin-top: 12rpx;
+  font-size: 21rpx;
+  color: var(--text-3);
+  line-height: 1.6;
+}
+
+/* ============ 颜色项 ============ */
+.cl-item + .cl-item {
+  border-top: 1rpx solid var(--border-soft);
+}
+
+.cl-row {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  padding: 22rpx 0;
+}
+
+.cl-dot {
+  width: 56rpx;
+  height: 56rpx;
+  border-radius: 16rpx;
+  /* 白色系的色点在没有描边时和卡片糊在一起 */
+  box-shadow: 0 0 0 1rpx var(--border);
+  flex-shrink: 0;
+}
+
+.cl-name {
+  font-size: 27rpx;
+  color: var(--text);
+}
+
+.cl-desc {
+  font-size: 21rpx;
+  color: var(--text-3);
+  margin-top: 4rpx;
+}
+
+.cl-hex {
+  font-size: 22rpx;
+  color: var(--text-3);
+  /* 色值等宽，切换时不会左右抖 */
+  font-variant-numeric: tabular-nums;
+}
+
+.cl-arrow--open {
+  transform: rotate(90deg);
+}
+
+.cl-body {
+  padding: 4rpx 0 26rpx;
+}
+
+.cl-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16rpx;
+  margin-bottom: 10rpx;
+}
+
+.cl-chip {
+  width: 62rpx;
+  height: 62rpx;
+  border-radius: 16rpx;
+  box-shadow: 0 0 0 1rpx var(--border);
+  transition: transform 0.14s ease;
+}
+
+.cl-chip--on {
+  transform: scale(1.16);
+  /* 选中环用文字色：浅色块在浅色底上全靠这一圈才看得出来 */
+  box-shadow: 0 0 0 4rpx var(--text);
+}
+
+.list-bottom-gap {
+  height: 40rpx;
+}

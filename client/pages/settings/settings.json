@@ -1,0 +1,11 @@
+{
+  "usingComponents": {
+    "app-bg": "../../components/app-bg/index",
+    "glass-switch": "../../components/glass-switch/index",
+    "achievement-toast": "../../components/achievement-toast/index"
+  },
+  "navigationStyle": "custom",
+  "enablePullDownRefresh": true,
+  "backgroundTextStyle": "light",
+  "backgroundColorTop": "#0E1014"
+}

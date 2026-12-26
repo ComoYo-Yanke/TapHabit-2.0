@@ -1,0 +1,168 @@
+<!-- 换肤靠它：把当前主题的 CSS 变量写成 page 的行内样式（见 utils/theme.js） -->
+<page-meta page-style="{{themeStyle}}"></page-meta>
+
+<!--
+  淡出淡入全靠 fading 这一个布尔量（机制见 utils/page-fade.js）：
+  true = 本页必须是透明的。去掉 .page--out 是淡入，加上是淡出。
+-->
+<view class="page page--fade {{fading ? 'page--out' : ''}}">
+  <!-- 自定义主题的背景图那一层（没有设置背景图时它自己不渲染），见 components/app-bg -->
+  <app-bg theme-name="{{themeName}}" />
+
+  <view class="hero" style="padding-top: {{statusBarHeight + 20}}px;">
+    <view class="hero-title">统计</view>
+    <view class="hero-date">{{rangeLabel}}</view>
+    <!-- 名言：每次切回本页翻一句（见 utils/quotes.js）。
+         一行、小字、超长截断，不撑高头部 -->
+    <view class="hero-quote ellipsis">{{quote.text}} · {{quote.author}}</view>
+  </view>
+
+  <!-- ============ 维度切换 ============ -->
+  <view class="section">
+    <!-- --seg-i 是那块会滑的玻璃停在第几段（顺序就是下面四段的顺序），
+         位置/宽度/动效全在 app.wxss 的 .segment::before 里算 -->
+    <view class="segment" style="--seg-i: {{range === 'day' ? 0 : range === 'week' ? 1 : range === 'month' ? 2 : 3}}">
+      <view class="segment-item {{range === 'day' ? 'segment-item--on' : ''}}" data-range="day" bindtap="onSwitchRange">日</view>
+      <view class="segment-item {{range === 'week' ? 'segment-item--on' : ''}}" data-range="week" bindtap="onSwitchRange">周</view>
+      <view class="segment-item {{range === 'month' ? 'segment-item--on' : ''}}" data-range="month" bindtap="onSwitchRange">月</view>
+      <view class="segment-item {{range === 'year' ? 'segment-item--on' : ''}}" data-range="year" bindtap="onSwitchRange">年</view>
+    </view>
+
+    <view class="range-nav">
+      <view class="nav-round press" bindtap="onShiftRange" data-delta="{{-1}}">
+        <view class="ic ic-left-idle nav-round-icon"></view>
+      </view>
+      <view class="range-label-wrap" bindtap="onBackToday">
+        <text class="range-label">{{rangeLabel}}</text>
+        <text class="range-back">回到今天</text>
+      </view>
+      <view class="nav-round {{canNext ? '' : 'nav-round--off'}} press" bindtap="onShiftRange" data-delta="{{1}}">
+        <view class="ic ic-right-idle nav-round-icon"></view>
+      </view>
+    </view>
+  </view>
+
+  <!-- ============ 空状态 ============ -->
+  <block wx:if="{{!hasHabits}}">
+    <empty-state
+      icon="📊"
+      title="还没有可统计的数据"
+      desc="先去首页创建一个打卡项，坚持几天后这里就会长出漂亮的图表。"
+      action="去创建习惯"
+      bind:action="onGoCreate"
+    />
+  </block>
+
+  <block wx:else>
+    <!-- ============ 汇总指标 ============
+         只有这两格。「完成率」和「活跃习惯」在 1.4.0 整块移除了：
+         一个是按「有几天打了卡 / 区间一共几天」算的，跨全部习惯平均，
+         对单个习惯没什么指导意义；另一个就是「有几个习惯打过卡」，
+         看一眼下面的排行榜就全知道了 —— 两格都在占地方 -->
+    <view class="section">
+      <view class="tiles-row">
+        <view class="tile">
+          <view class="tile-value">{{summary.totalCount}}</view>
+          <view class="tile-label">打卡总次数</view>
+        </view>
+        <view class="tile">
+          <view class="tile-value">{{summary.activeDays}}</view>
+          <view class="tile-label">打卡天数</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- ============ 趋势折线 ============ -->
+    <view class="section">
+      <view class="section-head">
+        <text class="section-title">{{lineTitle}}</text>
+        <text class="section-sub">全部习惯合计 · 左右滑动</text>
+      </view>
+      <view class="card chart-card">
+        <!-- scroll：时间轴铺满整个窗口，一屏画不下，横向滑动回看 -->
+        <qiun-charts
+          canvasId="statsLine"
+          type="line"
+          chartData="{{lineData}}"
+          opts="{{lineOpts}}"
+          theme="{{themeName}}"
+          height="{{420}}"
+          unit=" 次"
+          scroll="{{true}}"
+        />
+      </view>
+    </view>
+
+    <!-- ============ 习惯对比柱状 ============ -->
+    <view class="section">
+      <view class="section-head">
+        <text class="section-title">习惯对比</text>
+        <text class="section-sub">按打卡次数 · 左右滑动</text>
+      </view>
+      <view class="card chart-card">
+        <!--
+          scroll：习惯多的时候一屏放不下，横向铺开、可以左右拖。
+          scrollStart="left"：横轴是习惯名，按次数从多到少排的，要看的是**前几名** ——
+          默认的 'right'（最新一格在眼前）那是给时间轴用的，用在这儿会把第一名挤到屏幕外。
+          抽稀（labelCount）特意不加：见 pages/stats/stats.js 的 barOpts。
+        -->
+        <qiun-charts
+          canvasId="statsBar"
+          type="column"
+          chartData="{{barData}}"
+          opts="{{barOpts}}"
+          scroll="{{true}}"
+          scrollStart="left"
+          theme="{{themeName}}"
+          height="{{400}}"
+          unit=" 次"
+        />
+      </view>
+    </view>
+
+    <!-- ============ 排行榜 ============ -->
+    <view class="section">
+      <view class="section-head">
+        <text class="section-title">习惯排行</text>
+        <text class="section-sub">点击查看详情</text>
+      </view>
+
+      <view
+        wx:for="{{ranking}}"
+        wx:key="id"
+        class="rank card press"
+        data-id="{{item.id}}"
+        bindtap="onRankTap"
+      >
+        <view class="rank-head">
+          <view class="rank-icon" style="background: {{item.color}}22; border-color: {{item.color}}44;">
+            {{item.icon}}
+          </view>
+          <view class="flex-1">
+            <view class="rank-name ellipsis">{{item.name}}</view>
+            <view class="rank-sub">
+              连续 {{item.streak}} 天 · 最长 {{item.longest}} 天
+            </view>
+          </view>
+          <view class="rank-num">
+            <text class="rank-num-main" style="color: {{item.color}};">{{item.count}}</text>
+            <text class="rank-num-unit">次</text>
+          </view>
+        </view>
+
+        <view class="rank-bar">
+          <view class="rank-bar-fill" style="width: {{item.completionRate}}%; background: {{item.color}};"></view>
+        </view>
+
+        <!-- 这里原来还跟着一个「· 45%」，和左边的「x/y 天完成」是同一个数的两种写法，
+             连着上面那条进度条是三遍重复。1.4.0 跟着「完成率」那格一起去掉了 -->
+        <view class="rank-foot">
+          <text class="f-22 t-3">{{item.activeDays}}/{{item.totalDays}} 天完成</text>
+          <text class="f-22 t-3">累计 {{item.valueText}}{{item.unit}}</text>
+        </view>
+      </view>
+    </view>
+  </block>
+
+  <view class="list-bottom-gap"></view>
+</view>

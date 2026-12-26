@@ -1,0 +1,12 @@
+[Unit]
+Description=Daily TapHabit backup at 03:30
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+# 小主机可能断电重启：错过的任务开机后补跑一次
+Persistent=true
+RandomizedDelaySec=300
+Unit=taphabit-backup.service
+
+[Install]
+WantedBy=timers.target

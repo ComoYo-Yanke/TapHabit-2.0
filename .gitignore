@@ -1,0 +1,38 @@
+# 本机 / 工具
+.claude/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# 敏感配置：绝不入库
+# 模板见 deploy/taphabit.env.example
+*.env
+.env
+.env.*
+!.env.example
+server/data/
+server/bin/
+deploy/*.env
+!deploy/taphabit.env.example
+
+# 小程序私有配置（含 AppID / 本机条件编译设置）
+project.config.json
+project.private.config.json
+# 公开模板（不含真实 AppID）
+!project.config.example.json
+
+# Go 构建产物
+*.exe
+taphabit
+dist/
+
+# 日志与备份
+*.log
+*.db
+*.db-wal
+*.db-shm
+backups/
+
+# 依赖缓存
+node_modules/

@@ -1,0 +1,210 @@
+<!--
+  page-meta 必须是页面第一个节点。
+  遮罩上的 catchtouchmove 只拦触摸事件；开发者工具里鼠标滚轮走 wheel 事件，
+  它会直接滚到背后的主屏。这里在弹层打开期间关掉页面根节点的滚动，
+  从源头掐断，滚轮和触摸都滚不动。详见 pages/habit-detail 顶部同样的注释。
+
+  themeStyle 是当前主题的 CSS 变量，写成 page 的行内样式后覆盖 app.wxss 里的
+  深色默认值，整页随之换肤（见 utils/theme.js）。page-style 是整体覆盖，
+  所以弹层的 overflow 必须自己拼在后面。
+-->
+<page-meta page-style="{{themeStyle}}{{(showEditor || showCheckin || verMounted || stoMounted || coinShow) ? 'overflow: hidden;' : ''}}"></page-meta>
+
+<!--
+  淡出淡入全靠 fading 这一个布尔量（机制见 utils/page-fade.js）：
+  true = 本页必须是透明的，页面看起来是空的（首次进入还没渲染完、以及切走之后）。
+  去掉 .page--out 是 0→1 的淡入，加上是 1→0 的淡出。
+-->
+<view class="page page--fade {{fading ? 'page--out' : ''}}">
+  <!-- 自定义主题的背景图那一层（没有设置背景图时它自己不渲染），见 components/app-bg -->
+  <app-bg theme-name="{{themeName}}" />
+
+  <!-- ============ 顶部问候 ============ -->
+  <view class="hero" style="padding-top: {{statusBarHeight + 20}}px;">
+    <view class="hero-top">
+      <view class="hero-date">{{dateLabel}}</view>
+      <!-- 金币：点一下看规则（补签在习惯详情页的「补签」按钮上） -->
+      <view class="coin-chip press" bindtap="onCoinTap">
+        <text class="coin-chip-ico">🪙</text>
+        <text class="coin-chip-num">{{coinBalance}}</text>
+      </view>
+    </view>
+    <view class="hero-title">{{greeting}}</view>
+    <!-- 鼓励语：每次切回本页翻一句（见 utils/quotes.js）。
+         一行、小字、超长截断，不给它换行撑高头部的机会 -->
+    <view class="hero-quote ellipsis">{{quote.text}} · {{quote.author}}</view>
+  </view>
+
+  <!-- ============ 空状态 ============ -->
+  <block wx:if="{{!hasHabits}}">
+    <empty-state
+      icon="🌱"
+      title="还没有习惯"
+      desc="创建第一个打卡项，比如「背单词 50 个」或「喝水 2000 毫升」，每天点一下就完成记录。"
+      action="创建习惯"
+      subAction="载入示例数据"
+      bind:action="onAddHabit"
+      bind:subaction="onSeedDemo"
+    />
+  </block>
+
+  <!-- ============ 合并热力总览 ============ -->
+  <block wx:if="{{hasHabits}}">
+    <view class="section">
+      <view class="section-head">
+        <text class="section-title">打卡总览</text>
+        <!-- 原先这里是「共 N 周 · 左右滑动」，那两件事图上一眼看得出来，
+             换成进「定时任务」的入口更值当（和详情页那颗按钮同一副样子） -->
+        <view class="btn btn--ghost ov-task press" bindtap="onOpenTasks">定时任务</view>
+      </view>
+      <view class="card">
+        <!-- scroll：全部历史横向铺开，初始停在今天，向左拖看更早的记录 -->
+        <heatmap
+          dayMap="{{overviewMap}}"
+          weeks="{{overviewWeeks}}"
+          scroll="{{true}}"
+          showMonths="{{true}}"
+          showLegend="{{true}}"
+        />
+      </view>
+    </view>
+
+    <!-- ============ 习惯列表 ============ -->
+    <view class="section">
+      <view class="section-head">
+        <text class="section-title">我的习惯</text>
+        <text class="section-sub">长按卡片可编辑</text>
+      </view>
+
+      <!-- 两列栅格：卡片做成正方形后自己不知道宽度，列宽（也就是卡片的宽和高）
+           由这里给。用 gap + calc((100% - 20rpx) / 2) 而不是 50% —— 后者会把
+           gap 算进两列里，第二列直接被挤到下一行，变成一列一个 -->
+      <view class="habit-grid">
+        <view wx:for="{{items}}" wx:key="habit.id" class="habit-cell">
+          <habit-card
+            item="{{item}}"
+            weekdays="{{weekdays}}"
+            showHeat="{{true}}"
+            bind:tapcard="onCardTap"
+            bind:checkin="onCardCheckin"
+            bind:longpress="onCardLongPress"
+          />
+        </view>
+      </view>
+    </view>
+  </block>
+
+  <view class="list-bottom-gap"></view>
+</view>
+
+<!--
+  ============ 更新提示（每次打开都弹，勾了「此次更新不再显示」才不弹） ============
+  放在 .page 之外：.page--out 是整棵子树透明度归零，提示弹在页面之外，
+  不能跟着页面的淡入淡出一起被抹掉。
+  内容只是文字（没有 input 之类的原生组件），但遮罩仍然照规矩两级挂载 ——
+  .mask 收起时 display:none 是那套原生化问题的唯一正解，见 app.wxss 的 .mask。
+-->
+<view
+  class="mask mask--center {{verMounted ? 'mask--mounted' : ''}} {{verOn ? 'mask--on' : ''}}"
+  catchtouchmove="noop"
+  bindtap="onCloseUpdate"
+>
+  <!-- 面板自己吞掉点击，点面板空白处不该关掉 -->
+  <view class="modal" catchtap="noop">
+    <view class="modal-head">
+      <view class="modal-title">已更新至 v{{verVersion}}</view>
+      <view class="modal-close press" bindtap="onCloseUpdate">
+        <view class="ic ic-close-idle"></view>
+      </view>
+    </view>
+
+    <scroll-view scroll-y class="modal-body upd-body">
+      <view class="upd-label">本次更新</view>
+      <view wx:for="{{verItems}}" wx:key="*this" class="upd-item">
+        <view class="upd-dot"></view>
+        <text class="upd-item-text">{{item}}</text>
+      </view>
+    </scroll-view>
+
+    <view class="modal-foot">
+      <!-- 「此次更新不再显示」：一行整块可点（勾选框在这么小的格子里不好按）。
+           记的是**当前版本号**，所以压制的只是这一个版本的提示（见 onCloseUpdate）。 -->
+      <view class="upd-mute press" bindtap="onToggleMute">
+        <view class="upd-check {{verMute ? 'upd-check--on' : ''}}">
+          <view wx:if="{{verMute}}" class="ic ic-check-white upd-check-icon"></view>
+        </view>
+        <text class="upd-mute-text">此次更新不再显示</text>
+      </view>
+      <view class="btn btn--primary" bindtap="onCloseUpdate">知道了</view>
+    </view>
+  </view>
+</view>
+
+<!--
+  ============ 存储告急 ============
+  结构照抄上面那个更新提示：同样挂在 .page 之外（不跟着页面淡出）。
+  触发条件是「用量到了 95%」，**每次启动只判一次**，见 maybeWarnStorage。
+-->
+<view
+  class="mask mask--center {{stoMounted ? 'mask--mounted' : ''}} {{stoOn ? 'mask--on' : ''}}"
+  catchtouchmove="noop"
+  bindtap="onCloseStorage"
+>
+  <view class="modal" catchtap="noop">
+    <view class="modal-head">
+      <view class="modal-title">存储空间将满</view>
+      <view class="modal-close press" bindtap="onCloseStorage">
+        <view class="ic ic-close-idle"></view>
+      </view>
+    </view>
+
+    <scroll-view scroll-y class="modal-body sto-body">
+      <view class="sto-item">
+        <view class="sto-dot"></view>
+        <text class="sto-text">本地存储已用 {{stoBefore}}%，再满就没法记新的打卡了。</text>
+      </view>
+      <!-- 删了才说删了几条：一条没删（记录已经空、体积在别处）时不摆这句空话 -->
+      <view wx:if="{{stoRemoved > 0}}" class="sto-item">
+        <view class="sto-dot"></view>
+        <text class="sto-text">已自动清掉最旧的 {{stoRemoved}} 条打卡记录，现在降到 {{stoAfter}}%（至少留出 60% 空间）。越久远的记录越不会再看，所以从最早的删起。</text>
+      </view>
+      <view class="sto-item">
+        <view class="sto-dot"></view>
+        <text class="sto-text">建议先备份：进「我的 → 存储管理 → 导出」，会复制一份 JSON 到剪贴板，粘贴到备忘录或聊天里存好，以后能整份导回来。</text>
+      </view>
+    </scroll-view>
+
+    <view class="modal-foot">
+      <view class="btn btn--primary" bindtap="onGoExport">去导出</view>
+      <view class="btn btn--ghost sto-later" bindtap="onCloseStorage">知道了</view>
+    </view>
+  </view>
+</view>
+
+<!-- ============ 弹层 ============ -->
+<habit-editor
+  show="{{showEditor}}"
+  habit="{{editingHabit}}"
+  bind:close="onCloseEditor"
+  bind:submit="onSubmitHabit"
+  bind:delete="onDeleteHabit"
+/>
+
+<checkin-sheet
+  show="{{showCheckin}}"
+  habit="{{checkinHabit}}"
+  date="{{checkinDate}}"
+  bind:close="onCloseCheckin"
+  bind:change="onCheckinChange"
+/>
+
+<!-- 完美一周的金币奖励（带一点小特效，见 components/coin-reward） -->
+<coin-reward
+  show="{{coinShow}}"
+  amount="{{coinAmount}}"
+  habit-name="{{coinHabitName}}"
+  bind:close="onCoinClose"
+/>
+
+<!-- 成就解锁提示：固定在最上方，页面显示时自己取一次待弹队列（见 components/achievement-toast） -->
+<achievement-toast id="ach-toast" />

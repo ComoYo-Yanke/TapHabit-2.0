@@ -1,0 +1,46 @@
+[Unit]
+Description=TapHabit 2.0 backend
+Documentation=https://github.com/CoMoYo-Yanke/TapHabit-miniProgramme
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=taphabit
+Group=taphabit
+WorkingDirectory=/var/lib/taphabit
+
+# 敏感配置只放在这里，文件权限 600 root:root
+EnvironmentFile=/etc/taphabit/taphabit.env
+
+ExecStart=/usr/local/bin/taphabit
+Restart=on-failure
+RestartSec=3s
+TimeoutStopSec=20s
+KillSignal=SIGTERM
+
+# ===== 权限收窄 =====
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictRealtime=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+# 只允许写数据目录
+ReadWritePaths=/var/lib/taphabit
+
+# 文件描述符上限（限流 + 突发连接用）
+LimitNOFILE=65535
+
+# 日志统一进 journald（持久化配置见 docs/DEPLOY.md）
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=multi-user.target
